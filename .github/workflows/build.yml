@@ -35,7 +35,7 @@ jobs:
 
       - name: Install ldid
         run: |
-          git clone https://github.com/ProcursusTeam/ldid/tmp/ldid-src
+          git clone https://github.com/ProcursusTeam/ldid /tmp/ldid-src
           make -C /tmp/ldid-src
           sudo make -C /tmp/ldid-src install
           else
