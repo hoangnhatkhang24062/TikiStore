@@ -35,10 +35,9 @@ jobs:
 
       - name: Install ldid
         run: |
-          GH="https://github.com/ProcursusTeam/ldid"
-          if curl -fsSL "$GH/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64" -o /tmp/ldid; then
-            chmod +x /tmp/ldid
-            sudo mv /tmp/ldid /usr/local/bin/ldid
+          git clone https://github.com /tmp/ldid-src
+          make -C /tmp/ldid-src
+          sudo make -C /tmp/ldid-src install
           else
             sudo apt-get install -y ldid
           fi
