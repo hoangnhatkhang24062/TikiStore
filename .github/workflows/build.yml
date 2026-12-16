@@ -1,50 +1,91 @@
-name: Build TikiStore Package
+name: Build TikiStore (.deb & .tar)
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   workflow_dispatch:
+
+env:
+  PKG_ID: com.opa334.TrollStore
+  PKG_NAME: TikiStore
+  PKG_VERSION: "2.1.1"
+  DEB_ARCH: iphoneos-arm
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        submodules: recursive
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-    - name: Install dependencies (clang, ldid, zip)
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y fakeroot git perl clang llvm lld zip unzip libarchive-dev
+      - name: Install dependencies (clang, ldid, zip)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot git perl curl rsync clang llvm lld zip unzip libarchive-dev
 
-    - name: Install Theos & iOS SDK
-      run: |
-        git clone --recursive https://github.com ~/theos
-        mkdir -p ~/theos/sdks
-        curl -L https://github.com/theos/sdks | tar -xz -C ~/theos/sdks --strip-components=1
-        echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+      - name: Install Theos & iOS SDK
+        run: |
+          git clone --recursive https://github.com/theos/theos.git ~/theos
+          mkdir -p ~/theos/sdks
+          curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C ~/theos/sdks --strip-components=1
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
-    - name: Install ldid
-      run: |
-        curl -L https://github.com/ProcursusTeam/ldid -o /tmp/ldid
-        chmod +x /tmp/ldid
-        sudo mv /tmp/ldid /usr/local/bin/ldid
+      - name: Install ldid
+        run: |
+          if curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /tmp/ldid; then
+            chmod +x /tmp/ldid
+            sudo mv /tmp/ldid /usr/local/bin/ldid
+          else
+            echo "Không tải được ldid từ release, dùng bản trong apt"
+            sudo apt-get install -y ldid
+          fi
 
-    - name: Build & Package
-      run: |
-        make clean
-        make
-        make package || true
+      - name: Build & Package
+        run: |
+          make clean
+          make FINALPACKAGE=1
+          make package FINALPACKAGE=1 || echo "::warning::make package không tạo được .deb, sẽ thử đóng gói thủ công"
 
-    - name: Upload Artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: TikiStore-Output
-        path: |
-          _build/*
-          packages/*.deb
-          *.tar
-          *.ipa
+      - name: Create .deb manually (fallback)
+        run: |
+          if ls packages/*.deb >/dev/null 2>&1; then
+            echo "Theos đã tạo .deb, bỏ qua bước dự phòng"
+            exit 0
+          fi
+
+          APP_DIR=$(find . -type d -name "*.app" -not -path "./.git/*" | head -n 1)
+          if [ -z "$APP_DIR" ]; then
+            echo "::error::Không tìm thấy thư mục .app để đóng gói"
+            exit 1
+          fi
+          echo "Đóng gói: $APP_DIR"
+
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/Applications" "$ROOT/DEBIAN" packages
+          cp -R "$APP_DIR" "$ROOT/Applications/"
+
+          printf "Package: %s\nName: %s\nVersion: %s\nArchitecture: %s\nDescription: %s\nMaintainer: %s\nSection: Utilities\n" \
+            "$PKG_ID" "$PKG_NAME" "$PKG_VERSION" "$DEB_ARCH" "$PKG_NAME" "$GITHUB_REPOSITORY_OWNER" > "$ROOT/DEBIAN/control"
+
+          dpkg-deb --root-owner-group -Zgzip -b "$ROOT" "packages/${PKG_ID}_${PKG_VERSION}_${DEB_ARCH}.deb"
+
+      - name: Verify .deb
+        run: |
+          ls -lh packages/*.deb
+          for f in packages/*.deb; do
+            dpkg-deb -I "$f"
+            dpkg-deb -c "$f" | head -20
+          done
+
+      - name: Upload Artifacts (.deb & .tar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TikiStore-Output
+          path: |
+            packages/*.deb
+            _build/*.tar
+            *.tar
+          if-no-files-found: warn
