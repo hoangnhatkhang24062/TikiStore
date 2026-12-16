@@ -24,12 +24,12 @@ jobs:
       run: |
         git clone --recursive https://github.com ~/theos
         mkdir -p ~/theos/sdks
-        curl -L https://github.com | tar -xz -C ~/theos/sdks --strip-components=1
+        curl -L https://github.com/theos/sdks | tar -xz -C ~/theos/sdks --strip-components=1
         echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
     - name: Install ldid
       run: |
-        curl -L https://github.com -o /tmp/ldid
+        curl -L https://github.com/ProcursusTeam/ldid -o /tmp/ldid
         chmod +x /tmp/ldid
         sudo mv /tmp/ldid /usr/local/bin/ldid
 
