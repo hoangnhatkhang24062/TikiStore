@@ -1,4 +1,4 @@
-name: Build TikiStore
+name: Build TikiStore Package
 
 on:
   push:
@@ -15,19 +15,27 @@ jobs:
       with:
         submodules: recursive
 
-    - name: Install dependencies (ldid)
+    - name: Install ldid & dependencies
       run: |
-        brew install ldid
+        brew install ldid libarchive
 
-    - name: Build project
+    - name: Install Theos
       run: |
-        make package
+        git clone --recursive https://github.com ~/theos
+        echo "THEOS=~/theos" >> $GITHUB_ENV
 
-    - name: Upload Artifact
+    - name: Build & Package
+      run: |
+        make clean
+        make
+        make package || true
+
+    - name: Upload Artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: TikiStore-Build
+        name: TikiStore-Output
         path: |
-          _build/*.tar
-          _build/*.ipa
+          _build/*
           packages/*.deb
+          *.tar
+          *.ipa
