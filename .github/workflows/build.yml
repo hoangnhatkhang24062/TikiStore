@@ -1,0 +1,33 @@
+name: Build TikiStore
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Install dependencies (ldid)
+      run: |
+        brew install ldid
+
+    - name: Build project
+      run: |
+        make package
+
+    - name: Upload Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: TikiStore-Build
+        path: |
+          _build/*.tar
+          _build/*.ipa
+          packages/*.deb
