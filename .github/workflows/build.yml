@@ -21,32 +21,33 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install dependencies (clang, ldid, zip)
+      - name: Install dependencies (clang, ldid, blocks, ssl)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential fakeroot git perl curl rsync clang llvm lld zip unzip libarchive-dev
+          sudo apt-get install -y build-essential fakeroot git perl curl rsync clang llvm lld zip unzip libarchive-dev libblocksruntime-dev libssl-dev
 
       - name: Install Theos & iOS SDK
         run: |
-          git clone --recursive https://github.com/theos/theos.git ~/theos
+          GH="https://github.com/theos/theos.git"
+          git clone --recursive "$GH/theos/theos.git" ~/theos
           mkdir -p ~/theos/sdks
-          curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C ~/theos/sdks --strip-components=1
+          curl -fsSL "$GH/theos/sdks/archive/refs/heads/master.tar.gz" | tar -xz -C ~/theos/sdks --strip-components=1
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Install ldid
         run: |
-          if curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /tmp/ldid; then
+          GH="https://github.com/ProcursusTeam/ldid"
+          if curl -fsSL "$GH/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64" -o /tmp/ldid; then
             chmod +x /tmp/ldid
             sudo mv /tmp/ldid /usr/local/bin/ldid
           else
-            echo "Không tải được ldid từ release, dùng bản trong apt"
             sudo apt-get install -y ldid
           fi
 
       - name: Build & Package
         run: |
           make clean
-          make FINALPACKAGE=1
+          make CC=clang CFLAGS="-fblocks" LDFLAGS="-lBlocksRuntime -lcrypto" FINALPACKAGE=1
           make package FINALPACKAGE=1 || echo "::warning::make package không tạo được .deb, sẽ thử đóng gói thủ công"
 
       - name: Create .deb manually (fallback)
