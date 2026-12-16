@@ -36,6 +36,186 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)id format:(NSInteger)format scale:(double)scale;
 @end
 
+#pragma mark - Modern UI
+
+#define TS_CARD_CORNER_RADIUS 16.0
+#define TS_ICON_SIZE 56.0
+
+// Font SF Rounded, tự co giãn theo Dynamic Type
+static UIFont* TSModernFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style)
+{
+	UIFont* font = [UIFont systemFontOfSize:size weight:weight];
+	UIFontDescriptor* descriptor = [font.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+	if(descriptor)
+	{
+		font = [UIFont fontWithDescriptor:descriptor size:size];
+	}
+	return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:font];
+}
+
+// Màu tự đổi theo Light / Dark mode
+static UIColor* TSDynamicColor(UIColor* light, UIColor* dark)
+{
+	return [UIColor colorWithDynamicProvider:^UIColor*(UITraitCollection* trait)
+	{
+		return trait.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light;
+	}];
+}
+
+static UIColor* TSBackgroundColor(void)
+{
+	return TSDynamicColor([UIColor colorWithRed:0.95 green:0.96 blue:0.99 alpha:1.0],
+						  [UIColor colorWithRed:0.07 green:0.07 blue:0.10 alpha:1.0]);
+}
+
+static UIColor* TSCardColor(void)
+{
+	return TSDynamicColor([UIColor whiteColor],
+						  [UIColor colorWithRed:0.14 green:0.14 blue:0.18 alpha:1.0]);
+}
+
+@interface TSAppCell : UITableViewCell
+@property (nonatomic, readonly) UIImageView* iconView;
+@property (nonatomic, readonly) UILabel* titleLabel;
+@property (nonatomic, readonly) UILabel* subtitleLabel;
+@end
+
+@implementation TSAppCell
+{
+	UIView* _shadowView; // giữ bóng đổ (không cắt nội dung)
+	UIView* _cardView;   // bo góc + cắt nội dung
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString*)reuseIdentifier
+{
+	self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+	if(self)
+	{
+		self.backgroundColor = [UIColor clearColor];
+		self.contentView.backgroundColor = [UIColor clearColor];
+		self.selectionStyle = UITableViewCellSelectionStyleNone;
+		[self _buildUI];
+		[self _updateDynamicColors];
+	}
+	return self;
+}
+
+- (void)_buildUI
+{
+	_shadowView = [UIView new];
+	_shadowView.translatesAutoresizingMaskIntoConstraints = NO;
+	_shadowView.backgroundColor = [UIColor clearColor];
+	_shadowView.layer.shadowColor = [UIColor blackColor].CGColor;
+	_shadowView.layer.shadowOpacity = 0.12;
+	_shadowView.layer.shadowOffset = CGSizeMake(0, 4);
+	_shadowView.layer.shadowRadius = 10;
+	[self.contentView addSubview:_shadowView];
+
+	_cardView = [UIView new];
+	_cardView.translatesAutoresizingMaskIntoConstraints = NO;
+	_cardView.backgroundColor = TSCardColor();
+	_cardView.layer.cornerRadius = TS_CARD_CORNER_RADIUS;
+	_cardView.layer.cornerCurve = kCACornerCurveContinuous;
+	_cardView.layer.masksToBounds = YES;
+	[_shadowView addSubview:_cardView];
+
+	_iconView = [UIImageView new];
+	_iconView.translatesAutoresizingMaskIntoConstraints = NO;
+	_iconView.contentMode = UIViewContentModeScaleAspectFit;
+	_iconView.layer.borderWidth = 1;
+	_iconView.layer.cornerRadius = TS_ICON_SIZE * 0.225;
+	_iconView.layer.cornerCurve = kCACornerCurveContinuous;
+	_iconView.layer.masksToBounds = YES;
+	[_cardView addSubview:_iconView];
+
+	_titleLabel = [UILabel new];
+	_titleLabel.font = TSModernFont(17, UIFontWeightSemibold, UIFontTextStyleHeadline);
+	_titleLabel.adjustsFontForContentSizeCategory = YES;
+	_titleLabel.textColor = [UIColor labelColor];
+	_titleLabel.numberOfLines = 1;
+
+	_subtitleLabel = [UILabel new];
+	_subtitleLabel.font = TSModernFont(13, UIFontWeightRegular, UIFontTextStyleSubheadline);
+	_subtitleLabel.adjustsFontForContentSizeCategory = YES;
+	_subtitleLabel.textColor = [UIColor secondaryLabelColor];
+	_subtitleLabel.numberOfLines = 1;
+
+	UIStackView* textStack = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _subtitleLabel]];
+	textStack.translatesAutoresizingMaskIntoConstraints = NO;
+	textStack.axis = UILayoutConstraintAxisVertical;
+	textStack.spacing = 3;
+	[_cardView addSubview:textStack];
+
+	[NSLayoutConstraint activateConstraints:@[
+		[_shadowView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:8],
+		[_shadowView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8],
+		[_shadowView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+		[_shadowView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+
+		[_cardView.topAnchor constraintEqualToAnchor:_shadowView.topAnchor],
+		[_cardView.bottomAnchor constraintEqualToAnchor:_shadowView.bottomAnchor],
+		[_cardView.leadingAnchor constraintEqualToAnchor:_shadowView.leadingAnchor],
+		[_cardView.trailingAnchor constraintEqualToAnchor:_shadowView.trailingAnchor],
+
+		[_iconView.leadingAnchor constraintEqualToAnchor:_cardView.leadingAnchor constant:14],
+		[_iconView.centerYAnchor constraintEqualToAnchor:_cardView.centerYAnchor],
+		[_iconView.widthAnchor constraintEqualToConstant:TS_ICON_SIZE],
+		[_iconView.heightAnchor constraintEqualToConstant:TS_ICON_SIZE],
+
+		[textStack.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:14],
+		[textStack.trailingAnchor constraintEqualToAnchor:_cardView.trailingAnchor constant:-16],
+		[textStack.centerYAnchor constraintEqualToAnchor:_cardView.centerYAnchor],
+		[textStack.topAnchor constraintGreaterThanOrEqualToAnchor:_cardView.topAnchor constant:8],
+		[textStack.bottomAnchor constraintLessThanOrEqualToAnchor:_cardView.bottomAnchor constant:-8],
+	]];
+}
+
+- (void)_updateDynamicColors
+{
+	_cardView.backgroundColor = TSCardColor();
+	UIColor* border = [[UIColor.labelColor colorWithAlphaComponent:0.1] resolvedColorWithTraitCollection:self.traitCollection];
+	_iconView.layer.borderColor = border.CGColor;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection
+{
+	[super traitCollectionDidChange:previousTraitCollection];
+	if([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection])
+	{
+		[self _updateDynamicColors];
+	}
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	// shadowPath giúp vẽ bóng nhanh, cuộn mượt hơn
+	_shadowView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_shadowView.bounds cornerRadius:TS_CARD_CORNER_RADIUS].CGPath;
+}
+
+- (void)prepareForReuse
+{
+	[super prepareForReuse];
+	_shadowView.transform = CGAffineTransformIdentity;
+}
+
+// Hiệu ứng nhấn: thu nhỏ nhẹ
+- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated
+{
+	[super setHighlighted:highlighted animated:animated];
+	[UIView animateWithDuration:animated ? 0.2 : 0
+						  delay:0
+		 usingSpringWithDamping:0.8
+		  initialSpringVelocity:0.5
+						options:UIViewAnimationOptionAllowUserInteraction
+					 animations:^
+	{
+		self->_shadowView.transform = highlighted ? CGAffineTransformMakeScale(0.97, 0.97) : CGAffineTransformIdentity;
+	} completion:nil];
+}
+
+@end
+
 @implementation TSAppTableViewController
 
 - (void)loadAppInfos
@@ -111,6 +291,12 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 	self.tableView.allowsMultipleSelectionDuringEditing = NO;
 	self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
 
+	// Giao diện mới: nền màu, bỏ đường kẻ phân cách
+	self.view.backgroundColor = TSBackgroundColor();
+	self.tableView.backgroundColor = TSBackgroundColor();
+	self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+	self.tableView.showsVerticalScrollIndicator = NO;
+
 	[self _setUpNavigationBar];
 	[self _setUpSearchBar];
 }
@@ -172,6 +358,7 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 	_searchController.obscuresBackgroundDuringPresentation = NO;
 	self.navigationItem.searchController = _searchController;
 	self.navigationItem.hidesSearchBarWhenScrolling = YES;
+	_searchController.searchBar.searchTextField.font = TSModernFont(15, UIFontWeightRegular, UIFontTextStyleBody);
 }
 
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController
@@ -358,9 +545,9 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-	UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ApplicationCell"];
+	TSAppCell* cell = [tableView dequeueReusableCellWithIdentifier:@"ApplicationCell"];
 	if(!cell) {
-		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"ApplicationCell"];
+		cell = [[TSAppCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"ApplicationCell"];
 	}
 
 	if(!indexPath || indexPath.row > (_cachedAppInfos.count - 1)) return cell;
@@ -370,34 +557,29 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 	NSString* appVersion = [appInfo versionString];
 
 	// Configure the cell...
-	cell.textLabel.text = [appInfo displayName];
-	cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ • %@", appVersion, appId];
-	cell.imageView.layer.borderWidth = 1;
-	cell.imageView.layer.borderColor = [UIColor.labelColor colorWithAlphaComponent:0.1].CGColor;
-	cell.imageView.layer.cornerRadius = 13.5;
-	cell.imageView.layer.masksToBounds = YES;
-	cell.imageView.layer.cornerCurve = kCACornerCurveContinuous;
+	cell.titleLabel.text = [appInfo displayName];
+	cell.subtitleLabel.text = [NSString stringWithFormat:@"%@ • %@", appVersion, appId];
 
 	if(appId)
 	{
 		UIImage* cachedIcon = _cachedIcons[appId];
 		if(cachedIcon)
 		{
-			cell.imageView.image = cachedIcon;
+			cell.iconView.image = cachedIcon;
 		}
 		else
 		{
-			cell.imageView.image = _placeholderIcon;
+			cell.iconView.image = _placeholderIcon;
 			dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^
 			{
 				UIImage* iconImage = imageWithSize([UIImage _applicationIconImageForBundleIdentifier:appId format:iconFormatToUse() scale:[UIScreen mainScreen].scale], _placeholderIcon.size);
 				_cachedIcons[appId] = iconImage;
 				dispatch_async(dispatch_get_main_queue(), ^{
 					NSIndexPath *curIndexPath = [NSIndexPath indexPathForRow:[_cachedAppInfos indexOfObject:appInfo] inSection:0];
-					UITableViewCell *curCell = [tableView cellForRowAtIndexPath:curIndexPath];
+					TSAppCell *curCell = (TSAppCell*)[tableView cellForRowAtIndexPath:curIndexPath];
 					if(curCell)
 					{
-						curCell.imageView.image = iconImage;
+						curCell.iconView.image = iconImage;
 						[curCell setNeedsLayout];
 					}
 				});
@@ -406,19 +588,15 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 	}
 	else
 	{
-		cell.imageView.image = _placeholderIcon;
+		cell.iconView.image = _placeholderIcon;
 	}
-
-	cell.preservesSuperviewLayoutMargins = NO;
-	cell.separatorInset = UIEdgeInsetsZero;
-	cell.layoutMargins = UIEdgeInsetsZero;
 
 	return cell;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-	return 80.0f;
+	return 92.0f;
 }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath
