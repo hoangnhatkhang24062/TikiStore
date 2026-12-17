@@ -67,7 +67,7 @@ jobs:
           cp /usr/include/x86_64-linux-gnu/openssl/*.h $HOME/theos/vendor/include/openssl/
           ls $HOME/theos/vendor/include/openssl | head -20
 
-      - name: Va loi blocks (fastPathSign, ChOma)
+      - name: Va loi blocks (chi cho tool chay tren may host)
         run: |
           for mk in Exploits/fastPathSign/Makefile ChOma/Makefile; do
             if [ -f "$mk" ]; then
@@ -78,7 +78,6 @@ jobs:
           done
           echo "CFLAGS=-fblocks" >> $GITHUB_ENV
           echo "OBJCFLAGS=-fblocks" >> $GITHUB_ENV
-          echo "LDFLAGS=-lBlocksRuntime" >> $GITHUB_ENV
 
       - name: Build
         run: make -j$(nproc)
