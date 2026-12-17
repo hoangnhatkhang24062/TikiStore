@@ -1,49 +1,105 @@
-      - name: Đóng gói .deb (rootless - palera1n)
+name: Build TrollStore
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Cai dependencies
+        run: |
+          brew install ldid libarchive make pkg-config dpkg
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> $GITHUB_ENV
+
+      - name: Cai Theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Tai SDKs
+        run: |
+          git clone --depth=1 https://github.com/theos/sdks.git /tmp/sdks
+          cp -R /tmp/sdks/*.sdk $HOME/theos/sdks/
+
+      - name: Build
+        run: make -j$(sysctl -n hw.ncpu)
+
+      - name: Gom file tar
+        run: |
+          mkdir -p output
+          TAR=$(find . -name "TrollStore.tar" -not -path "./output/*" | head -1)
+          echo "Tim thay tar: $TAR"
+          cp "$TAR" output/TrollStore.tar
+
+      - name: Dong goi deb (rootless palera1n)
         run: |
           VERSION="2.1.1-${{ github.run_number }}"
-
-          # Giải nén tar để lấy TrollStore.app
           mkdir -p /tmp/extract
           tar -xf output/TrollStore.tar -C /tmp/extract
           APP=$(find /tmp/extract -name "TrollStore.app" -type d | head -1)
-          echo "Tìm thấy app: $APP"
+          echo "Tim thay app: $APP"
 
-          # Cấu trúc deb rootless
           mkdir -p pkg/var/jb/Applications pkg/DEBIAN
           cp -R "$APP" pkg/var/jb/Applications/TrollStore.app
 
-          # Helper cần quyền root + setuid để cài app
-          chmod 4755 pkg/var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null || true
+          printf '%s\n' \
+            "Package: com.opa334.trollstore" \
+            "Name: TrollStore" \
+            "Version: $VERSION" \
+            "Architecture: iphoneos-arm64" \
+            "Description: Jailed permasigned app installer using the CoreTrust bug" \
+            "Maintainer: hoangnhatkhang24062" \
+            "Author: opa334" \
+            "Section: Utilities" \
+            "Depends: firmware (>= 14.0)" \
+            > pkg/DEBIAN/control
 
-          cat > pkg/DEBIAN/control <<EOF
-          Package: com.opa334.trollstore
-          Name: TrollStore
-          Version: $VERSION
-          Architecture: iphoneos-arm64
-          Description: Jailed permasigned app installer using the CoreTrust bug
-          Maintainer: hoangnhatkhang24062
-          Author: opa334
-          Section: Utilities
-          Depends: firmware (>= 14.0)
-          EOF
-          sed -i '' 's/^          //' pkg/DEBIAN/control
+          printf '%s\n' \
+            "#!/bin/sh" \
+            "chown root:wheel /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null" \
+            "chmod 4755 /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null" \
+            "uicache -p /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a" \
+            "exit 0" \
+            > pkg/DEBIAN/postinst
 
-          cat > pkg/DEBIAN/postinst <<'EOF'
-          #!/bin/sh
-          chown root:wheel /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null
-          chmod 4755 /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null
-          uicache -p /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a
-          exit 0
-          EOF
-          sed -i '' 's/^          //' pkg/DEBIAN/postinst
-
-          cat > pkg/DEBIAN/postrm <<'EOF'
-          #!/bin/sh
-          uicache -u /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a
-          exit 0
-          EOF
-          sed -i '' 's/^          //' pkg/DEBIAN/postrm
+          printf '%s\n' \
+            "#!/bin/sh" \
+            "uicache -u /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a" \
+            "exit 0" \
+            > pkg/DEBIAN/postrm
 
           chmod 755 pkg/DEBIAN/postinst pkg/DEBIAN/postrm
-
           dpkg-deb -Zgzip --root-owner-group -b pkg output/TrollStore_${VERSION}_iphoneos-arm64.deb
+
+      - name: Kiem tra output
+        run: ls -lh output/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrollStore-tar-deb
+          path: |
+            output/*.tar
+            output/*.deb
+          if-no-files-found: error
+
+      - name: Tao Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          files: |
+            output/*.tar
+            output/*.deb
