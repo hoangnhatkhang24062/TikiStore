@@ -1,90 +1,49 @@
-name: Build TikiStore (.deb & .tar)
-
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
-env:
-  PKG_ID: com.opa334.TrollStore
-  PKG_NAME: TikiStore
-  PKG_VERSION: "2.1.1"
-  DEB_ARCH: iphoneos-arm
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install dependencies (clang, ldid, blocks, ssl)
+      - name: Đóng gói .deb (rootless - palera1n)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential fakeroot git perl curl rsync clang llvm lld zip unzip libarchive-dev libblocksruntime-dev libssl-dev
+          VERSION="2.1.1-${{ github.run_number }}"
 
-      - name: Install Theos & iOS SDK
-        run: |
-          git clone --recursive https://github.com/theos/theos.git ~/theos
-          mkdir -p ~/theos/sdks
-          curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C ~/theos/sdks --strip-components=1
-          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+          # Giải nén tar để lấy TrollStore.app
+          mkdir -p /tmp/extract
+          tar -xf output/TrollStore.tar -C /tmp/extract
+          APP=$(find /tmp/extract -name "TrollStore.app" -type d | head -1)
+          echo "Tìm thấy app: $APP"
 
-      - name: Install ldid
-        run: |
-          git clone https://github.com/ProcursusTeam/ldid /tmp/ldid-src
-          make -C /tmp/ldid-src
-          sudo make -C /tmp/ldid-src install
-          else
-            sudo apt-get install -y ldid
-          fi
+          # Cấu trúc deb rootless
+          mkdir -p pkg/var/jb/Applications pkg/DEBIAN
+          cp -R "$APP" pkg/var/jb/Applications/TrollStore.app
 
-      - name: Build & Package
-        run: |
-          make clean
-          make CC=clang CFLAGS="-fblocks" LDFLAGS="-lBlocksRuntime -lcrypto" FINALPACKAGE=1
-          make package FINALPACKAGE=1 || echo "::warning::make package không tạo được .deb, sẽ thử đóng gói thủ công"
+          # Helper cần quyền root + setuid để cài app
+          chmod 4755 pkg/var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null || true
 
-      - name: Create .deb manually (fallback)
-        run: |
-          if ls packages/*.deb >/dev/null 2>&1; then
-            echo "Theos đã tạo .deb, bỏ qua bước dự phòng"
-            exit 0
-          fi
+          cat > pkg/DEBIAN/control <<EOF
+          Package: com.opa334.trollstore
+          Name: TrollStore
+          Version: $VERSION
+          Architecture: iphoneos-arm64
+          Description: Jailed permasigned app installer using the CoreTrust bug
+          Maintainer: hoangnhatkhang24062
+          Author: opa334
+          Section: Utilities
+          Depends: firmware (>= 14.0)
+          EOF
+          sed -i '' 's/^          //' pkg/DEBIAN/control
 
-          APP_DIR=$(find . -type d -name "*.app" -not -path "./.git/*" | head -n 1)
-          if [ -z "$APP_DIR" ]; then
-            echo "::error::Không tìm thấy thư mục .app để đóng gói"
-            exit 1
-          fi
-          echo "Đóng gói: $APP_DIR"
+          cat > pkg/DEBIAN/postinst <<'EOF'
+          #!/bin/sh
+          chown root:wheel /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null
+          chmod 4755 /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null
+          uicache -p /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a
+          exit 0
+          EOF
+          sed -i '' 's/^          //' pkg/DEBIAN/postinst
 
-          ROOT=$(mktemp -d)
-          mkdir -p "$ROOT/Applications" "$ROOT/DEBIAN" packages
-          cp -R "$APP_DIR" "$ROOT/Applications/"
+          cat > pkg/DEBIAN/postrm <<'EOF'
+          #!/bin/sh
+          uicache -u /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a
+          exit 0
+          EOF
+          sed -i '' 's/^          //' pkg/DEBIAN/postrm
 
-          printf "Package: %s\nName: %s\nVersion: %s\nArchitecture: %s\nDescription: %s\nMaintainer: %s\nSection: Utilities\n" \
-            "$PKG_ID" "$PKG_NAME" "$PKG_VERSION" "$DEB_ARCH" "$PKG_NAME" "$GITHUB_REPOSITORY_OWNER" > "$ROOT/DEBIAN/control"
+          chmod 755 pkg/DEBIAN/postinst pkg/DEBIAN/postrm
 
-          dpkg-deb --root-owner-group -Zgzip -b "$ROOT" "packages/${PKG_ID}_${PKG_VERSION}_${DEB_ARCH}.deb"
-
-      - name: Verify .deb
-        run: |
-          ls -lh packages/*.deb
-          for f in packages/*.deb; do
-            dpkg-deb -I "$f"
-            dpkg-deb -c "$f" | head -20
-          done
-
-      - name: Upload Artifacts (.deb & .tar)
-        uses: actions/upload-artifact@v4
-        with:
-          name: TikiStore-Output
-          path: |
-            packages/*.deb
-            _build/*.tar
-            *.tar
-          if-no-files-found: warn
+          dpkg-deb -Zgzip --root-owner-group -b pkg output/TrollStore_${VERSION}_iphoneos-arm64.deb
