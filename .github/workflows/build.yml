@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout
@@ -20,22 +20,50 @@ jobs:
 
       - name: Cai dependencies
         run: |
-          brew install ldid libarchive make pkg-config dpkg
-          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
-          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> $GITHUB_ENV
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld git curl perl xz-utils \
+            libarchive-dev libssl-dev libplist-dev pkg-config dpkg fakeroot \
+            libxml2-dev zlib1g-dev rsync unzip libblocksruntime-dev libdispatch-dev
+
+      - name: Build ldid
+        run: |
+          git clone --depth=1 https://github.com/ProcursusTeam/ldid.git /tmp/ldid
+          make -C /tmp/ldid -j$(nproc)
+          sudo make -C /tmp/ldid install PREFIX=/usr/local
 
       - name: Cai Theos
         run: |
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
+      - name: Tai toolchain iOS cho Linux
+        run: |
+          mkdir -p $HOME/theos/toolchain
+          curl -L https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu22.04.tar.xz -o /tmp/toolchain.tar.xz
+          tar -xf /tmp/toolchain.tar.xz -C $HOME/theos/toolchain/
+          ls $HOME/theos/toolchain/
+
       - name: Tai SDKs
         run: |
           git clone --depth=1 https://github.com/theos/sdks.git /tmp/sdks
           cp -R /tmp/sdks/*.sdk $HOME/theos/sdks/
 
+      - name: Va loi blocks (fastPathSign, ChOma)
+        run: |
+          # fastPathSign build bang clang cua may host, can bat -fblocks va link BlocksRuntime
+          for mk in Exploits/fastPathSign/Makefile ChOma/Makefile; do
+            if [ -f "$mk" ]; then
+              echo "== $mk (truoc khi va) =="; cat "$mk"
+              sed -i -E 's/^(CFLAGS[[:space:]]*[:+?]?=)/\1 -fblocks /' "$mk"
+              sed -i -E 's/^(LDFLAGS[[:space:]]*[:+?]?=)/\1 -lBlocksRuntime /' "$mk"
+            fi
+          done
+          echo "CFLAGS=-fblocks" >> $GITHUB_ENV
+          echo "OBJCFLAGS=-fblocks" >> $GITHUB_ENV
+          echo "LDFLAGS=-lBlocksRuntime" >> $GITHUB_ENV
+
       - name: Build
-        run: make -j$(sysctl -n hw.ncpu)
+        run: make -j$(nproc)
 
       - name: Gom file tar
         run: |
