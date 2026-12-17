@@ -47,10 +47,21 @@ jobs:
         run: |
           git clone --depth=1 https://github.com/theos/sdks.git /tmp/sdks
           cp -R /tmp/sdks/*.sdk $HOME/theos/sdks/
+          ls $HOME/theos/sdks/
+          find $HOME/theos/sdks -name "libarchive*" | head
+
+      - name: Them header libarchive cho iOS
+        run: |
+          git clone --depth=1 --branch v3.7.4 https://github.com/libarchive/libarchive.git /tmp/libarchive
+          mkdir -p $HOME/theos/vendor/include
+          cp /tmp/libarchive/libarchive/archive.h $HOME/theos/vendor/include/
+          cp /tmp/libarchive/libarchive/archive_entry.h $HOME/theos/vendor/include/
+          ls -l $HOME/theos/vendor/include/
+          echo "ADDITIONAL_CFLAGS=-I$HOME/theos/vendor/include" >> $GITHUB_ENV
+          echo "ADDITIONAL_OBJCFLAGS=-I$HOME/theos/vendor/include" >> $GITHUB_ENV
 
       - name: Va loi blocks (fastPathSign, ChOma)
         run: |
-          # fastPathSign build bang clang cua may host, can bat -fblocks va link BlocksRuntime
           for mk in Exploits/fastPathSign/Makefile ChOma/Makefile; do
             if [ -f "$mk" ]; then
               echo "== $mk (truoc khi va) =="; cat "$mk"
