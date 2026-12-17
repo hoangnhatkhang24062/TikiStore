@@ -60,6 +60,13 @@ jobs:
           echo "ADDITIONAL_CFLAGS=-I$HOME/theos/vendor/include" >> $GITHUB_ENV
           echo "ADDITIONAL_OBJCFLAGS=-I$HOME/theos/vendor/include" >> $GITHUB_ENV
 
+      - name: Them header OpenSSL cho iOS
+        run: |
+          mkdir -p $HOME/theos/vendor/include/openssl
+          cp /usr/include/openssl/*.h $HOME/theos/vendor/include/openssl/
+          cp /usr/include/x86_64-linux-gnu/openssl/*.h $HOME/theos/vendor/include/openssl/
+          ls $HOME/theos/vendor/include/openssl | head -20
+
       - name: Va loi blocks (fastPathSign, ChOma)
         run: |
           for mk in Exploits/fastPathSign/Makefile ChOma/Makefile; do
