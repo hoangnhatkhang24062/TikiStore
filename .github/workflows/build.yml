@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: self-hosted
+    runs-on: macos-latest
 
     steps:
       - name: Checkout
@@ -20,135 +20,34 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang lld git curl perl xz-utils \
-            libarchive-dev libssl-dev libplist-dev pkg-config dpkg fakeroot \
-            libxml2-dev zlib1g-dev rsync unzip libblocksruntime-dev libdispatch-dev
-
-      - name: Build ldid
-        run: |
-          rm -rf /tmp/ldid
-          git clone --depth=1 https://github.com/ProcursusTeam/ldid.git /tmp/ldid
-          make -C /tmp/ldid -j$(nproc)
-          sudo make -C /tmp/ldid install PREFIX=/usr/local
+          brew install ldid libarchive make pkg-config
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> $GITHUB_ENV
 
       - name: Install Theos
         run: |
-          rm -rf $HOME/theos
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
-      - name: Download iOS toolchain for Linux
-        run: |
-          mkdir -p $HOME/theos/toolchain
-          curl -L https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu22.04.tar.xz -o /tmp/toolchain.tar.xz
-          tar -xf /tmp/toolchain.tar.xz -C $HOME/theos/toolchain/
-          ls $HOME/theos/toolchain/
-
       - name: Download SDKs
         run: |
-          rm -rf /tmp/sdks
           git clone --depth=1 https://github.com/theos/sdks.git /tmp/sdks
           cp -R /tmp/sdks/*.sdk $HOME/theos/sdks/
-          ls $HOME/theos/sdks/
-
-      - name: Add libarchive headers for iOS
-        run: |
-          rm -rf /tmp/libarchive
-          git clone --depth=1 --branch v3.7.4 https://github.com/libarchive/libarchive.git /tmp/libarchive
-          mkdir -p $HOME/theos/vendor/include
-          cp /tmp/libarchive/libarchive/archive.h $HOME/theos/vendor/include/
-          cp /tmp/libarchive/libarchive/archive_entry.h $HOME/theos/vendor/include/
-          echo "ADDITIONAL_CFLAGS=-I$HOME/theos/vendor/include" >> $GITHUB_ENV
-          echo "ADDITIONAL_OBJCFLAGS=-I$HOME/theos/vendor/include" >> $GITHUB_ENV
-
-      - name: Add OpenSSL headers for iOS
-        run: |
-          mkdir -p $HOME/theos/vendor/include/openssl
-          cp /usr/include/openssl/*.h $HOME/theos/vendor/include/openssl/
-          cp /usr/include/x86_64-linux-gnu/openssl/*.h $HOME/theos/vendor/include/openssl/
-
-      - name: Patch blocks support (host tools only)
-        run: |
-          for mk in Exploits/fastPathSign/Makefile ChOma/Makefile; do
-            if [ -f "$mk" ]; then
-              echo "== $mk =="; cat "$mk"
-              sed -i -E 's/^(CFLAGS[[:space:]]*[:+?]?=)/\1 -fblocks /' "$mk"
-              sed -i -E 's/^(LDFLAGS[[:space:]]*[:+?]?=)/\1 -lBlocksRuntime /' "$mk"
-            fi
-          done
-          echo "CFLAGS=-fblocks" >> $GITHUB_ENV
-          echo "OBJCFLAGS=-fblocks" >> $GITHUB_ENV
 
       - name: Build
-        run: make -j$(nproc)
+        run: make -j$(sysctl -n hw.ncpu)
 
       - name: Collect tar
         run: |
-          rm -rf output
           mkdir -p output
           find . -name "*.tar" -not -path "./output/*"
           TAR=$(find . -name "TrollStore.tar" -not -path "./output/*" | head -1)
           echo "Found tar: $TAR"
           cp "$TAR" output/TikiStore.tar
 
-      - name: Package deb (rootless, palera1n)
-        run: |
-          VERSION="2.1.1-${{ github.run_number }}"
-          rm -rf /tmp/extract pkg
-          mkdir -p /tmp/extract
-          tar -xf output/TikiStore.tar -C /tmp/extract
-          APP=$(find /tmp/extract -name "TrollStore.app" -type d | head -1)
-          echo "Found app: $APP"
-
-          mkdir -p pkg/var/jb/Applications pkg/DEBIAN
-          cp -R "$APP" pkg/var/jb/Applications/TrollStore.app
-
-          printf '%s\n' \
-            "Package: com.hoangnhatkhang24062.tikistore" \
-            "Name: TikiStore" \
-            "Version: $VERSION" \
-            "Architecture: iphoneos-arm64" \
-            "Description: TikiStore (TrollStore fork)" \
-            "Maintainer: hoangnhatkhang24062" \
-            "Author: opa334" \
-            "Section: Utilities" \
-            "Depends: firmware (>= 14.0)" \
-            > pkg/DEBIAN/control
-
-          printf '%s\n' \
-            "#!/bin/sh" \
-            "chown root:wheel /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null" \
-            "chmod 4755 /var/jb/Applications/TrollStore.app/trollstorehelper 2>/dev/null" \
-            "uicache -p /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a" \
-            "exit 0" \
-            > pkg/DEBIAN/postinst
-
-          printf '%s\n' \
-            "#!/bin/sh" \
-            "uicache -u /var/jb/Applications/TrollStore.app 2>/dev/null || uicache -a" \
-            "exit 0" \
-            > pkg/DEBIAN/postrm
-
-          chmod 755 pkg/DEBIAN/postinst pkg/DEBIAN/postrm
-          dpkg-deb -Zgzip --root-owner-group -b pkg output/TikiStore_${VERSION}_iphoneos-arm64.deb
-
-      - name: List output
-        run: ls -lh output/
-
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TikiStore-tar-deb
-          path: |
-            output/*.tar
-            output/*.deb
+          name: TikiStore-tar
+          path: output/TikiStore.tar
           if-no-files-found: error
-
-      - name: Create release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ github.run_number }}
-          files: |
-            output/*.tar
-            output/*.deb
